@@ -102,7 +102,7 @@ if __name__ == '__main__':
             },
         },
         "backtest": {
-            "start_time": "2017-01-01",
+            "start_time": "2020-01-01",
             "end_time": "2020-08-01",
             "account": 100000000,
             "benchmark": benchmark,
@@ -149,6 +149,41 @@ if __name__ == '__main__':
     print("="*60)
     
     import pandas as pd
+    import numpy as np
+    
+    # 设置 pandas 显示选项，禁用科学计数法
+    pd.set_option('display.float_format', lambda x: f'{x:,.2f}' if abs(x) >= 1 else f'{x:.6f}')
+    pd.set_option('display.max_columns', None)
+    pd.set_option('display.width', None)
+    pd.set_option('display.max_colwidth', 50)
+    pd.set_option('display.precision', 2)
+    np.set_printoptions(suppress=True, precision=2)
+    
+    # 尝试获取股票名称映射
+    stock_name_map = {}
+    try:
+        from qlib.data import D
+        # 尝试从 qlib 获取股票信息
+        # 注意：qlib 默认不提供股票名称，但可以尝试从其他字段获取
+        # 这里先创建一个空的映射，后续可以通过其他数据源补充
+        instruments = D.instruments(market)
+        # 如果 qlib 支持股票名称字段，可以这样获取：
+        # stock_info_df = D.features(instruments, ['$name'], start_time='2020-01-01', end_time='2020-01-01')
+        # for code in instruments:
+        #     if code in stock_info_df.index:
+        #         stock_name_map[code] = stock_info_df.loc[code, '$name']
+    except Exception as e:
+        # 如果获取失败，使用代码作为名称
+        pass
+    
+    # 辅助函数：格式化股票代码显示（添加空格便于阅读）
+    def format_stock_code(code):
+        """格式化股票代码显示"""
+        if isinstance(code, str) and len(code) >= 6:
+            # 例如：SH600000 -> SH 600000
+            if code.startswith('SH') or code.startswith('SZ'):
+                return f"{code[:2]} {code[2:]}"
+        return code
     
     # indicator['1day'] 是一个 tuple: (交易记录DataFrame, Indicator对象)
     if '1day' in indicator:
@@ -169,7 +204,7 @@ if __name__ == '__main__':
                             if 'return' in str(key).lower() or 'drawdown' in str(key).lower():
                                 print(f"  {key}: {value:.2%}")
                             else:
-                                print(f"  {key}: {value:.4f}")
+                                print(f"  {key}: {value:,.4f}")
                 elif isinstance(indicator_obj, pd.DataFrame):
                     print(indicator_obj.to_string())
                 elif isinstance(indicator_obj, dict):
@@ -178,7 +213,7 @@ if __name__ == '__main__':
                             if 'return' in str(key).lower() or 'drawdown' in str(key).lower():
                                 print(f"  {key}: {value:.2%}")
                             else:
-                                print(f"  {key}: {value:.4f}")
+                                print(f"  {key}: {value:,.4f}")
                 else:
                     print(f"  暂时无法解析指标（类型: {type(indicator_obj).__name__}）")
                     print(f"  可以从交易记录中计算基本指标")
@@ -192,9 +227,230 @@ if __name__ == '__main__':
                 print(f"  交易开始: {trade_df.index[0]}")
                 print(f"  交易结束: {trade_df.index[-1]}")
                 
-                # 显示最近交易记录
-                print(f"\n最近5天交易记录:")
-                print(trade_df.tail(5).to_string())
+                # 从 positions_dict 提取最近5天的持仓明细
+                print(f"\n🔍 调试信息 - portfolio_metric 类型: {type(portfolio_metric)}")
+                if isinstance(portfolio_metric, dict):
+                    print(f"  portfolio_metric keys: {list(portfolio_metric.keys())}")
+                
+                if isinstance(portfolio_metric, dict) and '1day' in portfolio_metric:
+                    day_portfolio_data = portfolio_metric['1day']
+                    print(f"  day_portfolio_data 类型: {type(day_portfolio_data)}")
+                    
+                    if isinstance(day_portfolio_data, tuple):
+                        print(f"  day_portfolio_data 长度: {len(day_portfolio_data)}")
+                        if len(day_portfolio_data) >= 1:
+                            print(f"  第一个元素类型: {type(day_portfolio_data[0])}")
+                        if len(day_portfolio_data) >= 2:
+                            print(f"  第二个元素类型: {type(day_portfolio_data[1])}")
+                            positions_dict = day_portfolio_data[1]
+                            print(f"  positions_dict 类型: {type(positions_dict)}")
+                            if isinstance(positions_dict, dict):
+                                print(f"  positions_dict keys 数量: {len(positions_dict)}")
+                                if len(positions_dict) > 0:
+                                    sample_key = list(positions_dict.keys())[0]
+                                    print(f"  示例 key: {sample_key}, 类型: {type(sample_key)}")
+                                    sample_value = positions_dict[sample_key]
+                                    print(f"  示例 value 类型: {type(sample_value)}")
+                                    if isinstance(sample_value, dict):
+                                        print(f"  示例 value keys: {list(sample_value.keys())}")
+                                        if 'position' in sample_value:
+                                            pos = sample_value['position']
+                                            print(f"  position 类型: {type(pos)}")
+                                            if isinstance(pos, dict):
+                                                print(f"  position keys 数量: {len(pos)}")
+                                                print(f"  position keys 示例: {list(pos.keys())[:10]}")
+                    
+                    if isinstance(day_portfolio_data, tuple) and len(day_portfolio_data) == 2:
+                        _, positions_dict = day_portfolio_data
+                        
+                        if isinstance(positions_dict, dict):
+                            # 提取所有日期并排序
+                            dates = []
+                            for key in positions_dict.keys():
+                                if isinstance(key, pd.Timestamp):
+                                    dates.append(key)
+                                elif isinstance(key, str):
+                                    try:
+                                        dates.append(pd.Timestamp(key))
+                                    except:
+                                        pass
+                            
+                            dates = sorted(dates)
+                            print(f"  提取到的日期数量: {len(dates)}")
+                            if len(dates) > 0:
+                                print(f"  最早日期: {dates[0]}, 最晚日期: {dates[-1]}")
+                            
+                            if len(dates) >= 1:
+                                # 获取最近5天的日期
+                                recent_dates = dates[-5:] if len(dates) >= 5 else dates
+                                
+                                print(f"\n📋 最近5天持仓信息:")
+                                print("=" * 120)
+                                
+                                # 处理最近5天
+                                for date in recent_dates:
+                                    date_data = positions_dict.get(date)
+                                    
+                                    # date_data 是 Position 对象，不是字典
+                                    if date_data is None:
+                                        continue
+                                    
+                                    # 从交易记录中获取当日交易信息
+                                    date_str = date.strftime('%Y-%m-%d') if isinstance(date, pd.Timestamp) else str(date)
+                                    trade_info = None
+                                    if date in trade_df.index:
+                                        trade_info = trade_df.loc[date]
+                                    elif pd.Timestamp(date_str) in trade_df.index:
+                                        trade_info = trade_df.loc[pd.Timestamp(date_str)]
+                                    
+                                    # 提取当前持仓
+                                    stock_holdings = []
+                                    cash = 0
+                                    account_value = 0
+                                    
+                                    # 获取 Position 对象的属性
+                                    try:
+                                        # 获取现金
+                                        if hasattr(date_data, 'get_cash'):
+                                            cash = float(date_data.get_cash())
+                                        elif hasattr(date_data, 'cash'):
+                                            cash = float(date_data.cash)
+                                        else:
+                                            cash = 0
+                                        
+                                        # 获取持仓股票列表
+                                        stock_list = []
+                                        if hasattr(date_data, 'get_stock_list'):
+                                            stock_list = date_data.get_stock_list()
+                                        elif hasattr(date_data, 'get_stock_amount_dict'):
+                                            stock_dict = date_data.get_stock_amount_dict()
+                                            if isinstance(stock_dict, dict):
+                                                stock_list = [code for code, amount in stock_dict.items() if amount > 0]
+                                        elif hasattr(date_data, 'position'):
+                                            pos = date_data.position
+                                            if isinstance(pos, dict):
+                                                stock_list = [code for code, info in pos.items() if code not in ['cash', 'now_account_value', 'init_cash', '_settle_type']]
+                                        
+                                        # 获取每只股票的持仓信息
+                                        for stock_code in stock_list:
+                                            # 获取持仓数量
+                                            amount = 0
+                                            if hasattr(date_data, 'get_stock_amount'):
+                                                try:
+                                                    amount = float(date_data.get_stock_amount(stock_code))
+                                                except:
+                                                    pass
+                                            
+                                            if amount > 0:
+                                                # 获取股票价格
+                                                price = 0
+                                                if hasattr(date_data, 'get_stock_price'):
+                                                    try:
+                                                        price = float(date_data.get_stock_price(stock_code))
+                                                    except:
+                                                        pass
+                                                
+                                                # 如果还是没有价格，从 qlib 数据获取
+                                                if price == 0:
+                                                    try:
+                                                        from qlib.data import D
+                                                        price_df = D.features([stock_code], ['$close'], start_time=date_str, end_time=date_str, freq='day')
+                                                        if not price_df.empty:
+                                                            # 尝试不同的索引方式
+                                                            if stock_code in price_df.index:
+                                                                price = float(price_df.loc[stock_code, '$close'])
+                                                            elif len(price_df) > 0:
+                                                                price = float(price_df.iloc[0, 0])
+                                                    except:
+                                                        pass
+                                                
+                                                # 获取权重
+                                                weight = 0
+                                                if hasattr(date_data, 'get_stock_weight'):
+                                                    try:
+                                                        weight = float(date_data.get_stock_weight(stock_code))
+                                                    except:
+                                                        pass
+                                                
+                                                # 计算市值
+                                                market_value = amount * price if price > 0 else 0
+                                                
+                                                stock_holdings.append({
+                                                    'code': stock_code,
+                                                    'amount': amount,
+                                                    'price': price,
+                                                    'weight': weight,
+                                                    'market_value': market_value
+                                                })
+                                        
+                                        # 计算账户总值
+                                        # 方法1: 使用 calculate_value 方法
+                                        if hasattr(date_data, 'calculate_value'):
+                                            try:
+                                                account_value = float(date_data.calculate_value())
+                                            except:
+                                                account_value = 0
+                                        else:
+                                            account_value = 0
+                                        
+                                        # 方法2: 如果还是0，用现金+股票总市值计算
+                                        if account_value == 0:
+                                            total_stock_value = sum(s['market_value'] for s in stock_holdings)
+                                            account_value = cash + total_stock_value
+                                        
+                                        # 如果权重为0，重新计算权重
+                                        if account_value > 0:
+                                            for stock in stock_holdings:
+                                                if stock['weight'] == 0:
+                                                    stock['weight'] = (stock['market_value'] / account_value)
+                                        
+                                    except Exception as e:
+                                        print(f"  ⚠️ 提取持仓信息时出错: {e}")
+                                        import traceback
+                                        if date == recent_dates[0]:  # 仅第一次打印详细错误
+                                            traceback.print_exc()
+                                        continue
+                                    
+                                    # 按市值排序
+                                    stock_holdings.sort(key=lambda x: x['market_value'], reverse=True)
+                                    
+                                    # 显示日期和账户信息
+                                    print(f"\n📅 {date_str}")
+                                    print(f"  账户总值: ¥{account_value:,.2f} | 现金余额: ¥{cash:,.2f} | 持仓股票: {len(stock_holdings)} 只")
+                                    
+                                    # 显示交易信息（如果有）
+                                    if trade_info is not None:
+                                        deal_amount = float(trade_info.get('deal_amount', 0)) if 'deal_amount' in trade_info else 0
+                                        trade_value = float(trade_info.get('value', 0)) if 'value' in trade_info else 0
+                                        trade_count = float(trade_info.get('count', 0)) if 'count' in trade_info else 0
+                                        if deal_amount > 0 or trade_value > 0:
+                                            print(f"  当日交易: 成交金额 ¥{deal_amount:,.2f} | 交易市值 ¥{trade_value:,.2f} | 交易股票数 {trade_count:.0f} 只")
+                                    
+                                    if stock_holdings:
+                                        # 计算总市值
+                                        total_stock_value = sum(s['market_value'] for s in stock_holdings)
+                                        
+                                        print(f"\n  {'序号':<6} {'股票代码':<12} {'股票名称':<20} {'持仓数量(股)':<18} {'当前价格(元)':<14} {'市值(元)':<20} {'权重':<10}")
+                                        print("  " + "-" * 110)
+                                        
+                                        for i, stock in enumerate(stock_holdings, 1):  # 显示所有持仓
+                                            stock_name = stock_name_map.get(stock['code'], format_stock_code(stock['code']))
+                                            print(f"  {i:<6} {format_stock_code(stock['code']):<12} {stock_name:<20} "
+                                                  f"{stock['amount']:>18,.0f} {stock['price']:>14,.2f} "
+                                                  f"¥{stock['market_value']:>18,.2f} {stock['weight']:>9.2%}")
+                                        
+                                        # 显示汇总信息
+                                        print(f"\n  📊 持仓汇总:")
+                                        print(f"    股票总市值: ¥{total_stock_value:,.2f}")
+                                        print(f"    现金余额: ¥{cash:,.2f}")
+                                        print(f"    账户总值: ¥{account_value:,.2f}")
+                                        if account_value > 0:
+                                            print(f"    股票占比: {(total_stock_value/account_value*100):.2f}%")
+                                            print(f"    现金占比: {(cash/account_value*100):.2f}%")
+                                    else:
+                                        print("  ⚠️ 当日无持仓")
+                                    
+                                    print("-" * 120)
     
     print("\n" + "="*60)
 
@@ -217,8 +473,8 @@ if __name__ == '__main__':
                 last_row = portfolio_df.iloc[-1]
                 
                 # 计算总收益率
-                init_account = first_row['account']
-                final_account = last_row['account']
+                init_account = float(first_row['account'])
+                final_account = float(last_row['account'])
                 total_return = (final_account / init_account - 1)
                 
                 # 计算累积收益率（基于 return 列）
@@ -250,21 +506,71 @@ if __name__ == '__main__':
                 print(f"  夏普比率: {sharpe_ratio:.4f}")
                 
                 # 交易成本统计
-                total_cost = last_row['total_cost']
+                total_cost = float(last_row['total_cost'])
+                total_turnover = float(last_row['total_turnover'])
                 print(f"\n交易成本统计:")
-                print(f"  累计交易额: ¥{last_row['total_turnover']:,.2f}")
+                print(f"  累计交易额: ¥{total_turnover:,.2f}")
                 print(f"  累计交易成本: ¥{total_cost:,.2f}")
                 print(f"  成本占比: {total_cost / init_account:.2%}")
                 
                 # 最终持仓情况
-                final_cash = last_row['cash']
-                final_value = last_row['value']
+                final_cash = float(last_row['cash'])
+                final_value = float(last_row['value'])
                 print(f"\n最终持仓:")
                 print(f"  股票市值: ¥{final_value:,.2f} ({final_value / final_account:.2%})")
                 print(f"  现金余额: ¥{final_cash:,.2f} ({final_cash / final_account:.2%})")
+                
+                # 显示详细持仓股票列表（从 positions_dict 中提取）
+                if isinstance(positions_dict, dict):
+                    # 获取最后一天的持仓
+                    dates = sorted([d for d in positions_dict.keys() if isinstance(d, pd.Timestamp)])
+                    if dates:
+                        last_date = dates[-1]
+                        last_pos_data = positions_dict[last_date]
+                        
+                        if isinstance(last_pos_data, dict) and 'position' in last_pos_data:
+                            last_pos = last_pos_data['position']
+                            
+                            # 提取股票持仓
+                            stock_holdings = []
+                            for key, value in last_pos.items():
+                                if key in ['cash', 'now_account_value', 'init_cash', '_settle_type']:
+                                    continue
+                                if isinstance(value, dict) and 'amount' in value:
+                                    stock_code = key
+                                    amount = float(value.get('amount', 0))
+                                    price = float(value.get('price', 0))
+                                    weight = float(value.get('weight', 0))
+                                    count_day = int(value.get('count_day', 0))
+                                    market_value = amount * price
+                                    
+                                    stock_holdings.append({
+                                        'code': stock_code,
+                                        'amount': amount,
+                                        'price': price,
+                                        'weight': weight,
+                                        'market_value': market_value,
+                                        'hold_days': count_day
+                                    })
+                            
+                            if stock_holdings:
+                                # 按市值排序
+                                stock_holdings.sort(key=lambda x: x['market_value'], reverse=True)
+                                
+                                print(f"\n📋 持仓股票明细（共 {len(stock_holdings)} 只）:")
+                                print(f"{'序号':<6} {'股票代码':<12} {'股票名称':<20} {'持仓数量':<18} {'当前价格':<12} {'市值':<20} {'权重':<10} {'持有天数':<10}")
+                                print("-" * 110)
+                                for i, stock in enumerate(stock_holdings[:20], 1):  # 显示前20只
+                                    stock_name = stock_name_map.get(stock['code'], format_stock_code(stock['code']))
+                                    print(f"{i:<6} {format_stock_code(stock['code']):<12} {stock_name:<20} {stock['amount']:>18,.0f} "
+                                          f"{stock['price']:>12,.2f} ¥{stock['market_value']:>18,.2f} "
+                                          f"{stock['weight']:>9.2%} {stock['hold_days']:>10}")
+                                
+                                if len(stock_holdings) > 20:
+                                    print(f"\n  ... 还有 {len(stock_holdings) - 20} 只股票未显示")
             
             # 基准对比
-            if 'bench' in portfolio_df.columns:
+            if isinstance(portfolio_df, pd.DataFrame) and 'bench' in portfolio_df.columns:
                 bench_total_return = (portfolio_df['bench'] + 1).prod() - 1
                 print(f"\n基准对比:")
                 print(f"  基准总收益率: {bench_total_return:.2%}")
